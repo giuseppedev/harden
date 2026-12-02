@@ -157,7 +157,9 @@ function exerciseCard(d, c, s, slot) {
   const showNote = !!entry?.note || noteOpen.has(slot.id);
   // Last time's feedback and note, as a reminder: today's feedback starts empty.
   const prevLine = prev ? [L.feedbackText(prev.entry), prev.entry.note].filter(Boolean).join(" · ") : "";
-  const coach = !r.substitution && coachNotes(slot);
+  // The coach's notes stay on a substitution too (progression and TUT still apply), named after the original.
+  const coach = coachNotes(slot);
+  const coachTitle = `Note del coach${/^https?:/i.test(slot.video || "") ? " e video" : ""}${r.substitution ? ` per ${esc(L.exName(d, slot.exerciseId))}` : ""}`;
   const sub = r.substitution ? `<div class="subtag">⇄ Sostituisce ${esc(L.exName(d, slot.exerciseId))} · ${r.substitution === "permanent" ? "definitiva" : "solo oggi"}<button data-act="restore" data-slot="${slot.id}">Ripristina</button></div>` : "";
   return `<article class="card ${slotComplete(c, s, slot) ? "complete" : ""}" data-card="${slot.id}">
     <div class="ex-head"><span class="dist">${esc(ex.district || slot.district || "")}</span>
@@ -165,7 +167,7 @@ function exerciseCard(d, c, s, slot) {
         <button class="setup-line ${ex.setup ? "" : "empty"}" data-act="setup-edit" data-ex="${r.exerciseId}">⚙︎ ${ex.setup ? esc(ex.setup) : "Regolazioni"}</button></div>
       <button class="icon-btn" data-act="ex-menu" data-slot="${slot.id}" aria-label="Altre azioni">⋯</button></div>
     ${sub}
-    ${coach ? `<details class="coach" data-coach="${slot.id}" ${coachOpen.has(slot.id) ? "open" : ""}><summary>Note del coach${/^https?:/i.test(slot.video || "") ? " e video" : ""}</summary><div class="notes">${coach}</div></details>` : ""}
+    ${coach ? `<details class="coach" data-coach="${slot.id}" ${coachOpen.has(slot.id) ? "open" : ""}><summary>${coachTitle}</summary><div class="notes">${coach}</div></details>` : ""}
     <div class="hist">${chips}</div>
     ${variantHtml}
     ${prevLine ? `<p class="hint prev-note">Ultima volta: ${esc(prevLine)}</p>` : ""}

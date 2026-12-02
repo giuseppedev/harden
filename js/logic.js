@@ -400,6 +400,164 @@ export function reportData(d, cycleIds) {
   return { cycles, sessionsDone, planned, compare, volume, history, exerciseIds: exIds };
 }
 
+/* ---------- End-of-cycle check-in ---------- */
+// Short answers to the coach's end-of-cycle questions, to paste in the form. Only work sets count (no MAV), and a
+// change under 2.5% of the estimated max is not a change: one rep more or less is noise, not progress or regress.
+const CHANGE = 0.025;
+/** Estimated one-rep max (Epley); with no load, the reps. Lets 3×7 and 3×4 weeks be compared. */
+const estMax = (st) => (st.load ? st.load * (1 + (st.reps || 0) / 30) : st.reps || 0);
+const signedPct = (x) => `${x >= 0 ? "+" : "−"}${Math.abs(Math.round(x * 100))}%`;
+/** "sett. 2", "sett. 2 e 3", "sett. 1, 2 e 4". */
+const weeksText = (ws) => `sett. ${ws.length < 2 ? ws.join("") : `${ws.slice(0, -1).join(", ")} e ${ws[ws.length - 1]}`}`;
+/** "55 min", "1 h 05 min". */
+const durationText = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`);
+/** Lower and upper reps of a target like "6" or "10-12"; null for "max" or text. */
+function repRange(reps) {
+  const m = /^\s*(\d+)\s*(?:-\s*(\d+))?\s*$/.exec(reps || "");
+  return m && { min: +m[1], max: +(m[2] || m[1]) };
+}
+
+/** Per exercise and week: best estimated max, variant, reps under target, reps over target, feedback. */
+function cycleWork(d, c) {
+  const byEx = new Map();
+  for (const s of sessionsOf(d, c.id)) {
+    for (const slot of c.sheets[s.sheet] || []) {
+      const e = s.entries?.[slot.id];
+      if (!e) continue;
+      const r = resolveSlot(c, slot, s), w = s.week, targets = targetsFor(r.blocks, w);
+      const ex = byEx.get(r.exerciseId) || { exerciseId: r.exerciseId, weeks: new Map() };
+      byEx.set(r.exerciseId, ex);
+      const wk = ex.weeks.get(w) || { best: 0, variant: variantOf(d, e), missed: [], over: true, anyOver: false, feedback: [] };
+      ex.weeks.set(w, wk);
+      wk.feedback.push(...(e.feedback || []));
+      for (const i of [...logbookIdx(r.blocks, w), ...extraIdx(e, r.blocks, w)]) {
+        const st = e.sets?.[i];
+        if (!st?.done || !Number.isFinite(st.reps)) continue;
+        wk.best = Math.max(wk.best, estMax(st));
+        const range = targets[i] && repRange(targets[i].reps);
+        if (!range) continue;
+        if (st.reps < range.min) wk.missed.push({ reps: st.reps, min: range.min });
+        if (st.reps < range.max) wk.over = false; else if (st.reps > range.max) wk.anyOver = true;
+      }
+    }
+  }
+  return [...byEx.values()].map((x) => ({ ...x, name: exName(d, x.exerciseId), weeks: [...x.weeks].sort((a, b) => a[0] - b[0]).filter(([, wk]) => wk.best || wk.feedback.length) }));
+}
+
+/** The five check-in answers for a cycle, in the order of the coach's form. minutes(session) gives a session's length. */
+export function cycleCheckin(d, c, { minutes = () => null, today = todayISO() } = {}) {
+  const work = cycleWork(d, c);
+
+  // Progressions: failed (reps under the minimum), regress, stall, margin, fastest.
+  const failed = [], regress = [], stall = [], margin = [], growth = [];
+  for (const x of work) {
+    const ws = x.weeks.filter(([, wk]) => wk.best > 0);
+    // Each week by its worst set; weeks with the same result merged: "8 su 10 in sett. 1, 2 e 3".
+    const byResult = new Map();
+    for (const [w, wk] of x.weeks) if (wk.missed.length) {
+      const worst = wk.missed.reduce((a, b) => (a.reps / a.min <= b.reps / b.min ? a : b));
+      const k = `${worst.reps} su ${worst.min}`;
+      byResult.set(k, [...(byResult.get(k) || []), w]);
+    }
+    const missWeeks = [...byResult.values()].flat().length;
+    // "in tutte le settimane" when every week done on this exercise fell short the same way.
+    const all = byResult.size === 1 && missWeeks === ws.length && missWeeks > 1;
+    if (missWeeks) failed.push({ n: missWeeks, text: `${x.name}: ${all ? `${[...byResult.keys()][0]} in tutte le settimane` : [...byResult].map(([k, w]) => `${k} in ${weeksText(w)}`).join(", ")}` });
+    const drops = [];
+    for (let i = 1; i < ws.length; i++) {
+      const [w, wk] = ws[i], [, prev] = ws[i - 1];
+      if (wk.variant === prev.variant && wk.best < prev.best * (1 - CHANGE)) drops.push({ w, g: wk.best / prev.best - 1 });
+    }
+    if (drops.length) regress.push({ n: -Math.min(...drops.map((y) => y.g)), text: `${x.name}: ${drops.map((y) => `${signedPct(y.g)} in sett. ${y.w}`).join(", ")}` });
+    const light = x.weeks.filter(([, wk]) => wk.feedback.includes("light")).map(([w]) => w);
+    const above = x.weeks.filter(([, wk]) => wk.best && wk.over && wk.anyOver).map(([w]) => w);
+    const why = [light.length && `Leggero in ${weeksText(light)}`, above.length && `sopra il massimo previsto in ${weeksText(above)}`].filter(Boolean);
+    if (why.length) margin.push({ n: new Set([...light, ...above]).size, text: `${x.name}: ${why.join(", ")}` });
+    // First and last week compared only on the same variant (a harder variant is not a regress).
+    const [first, last] = [ws[0]?.[1], ws[ws.length - 1]?.[1]];
+    if (ws.length >= 2 && first.variant === last.variant) {
+      const g = last.best / first.best - 1;
+      if (Math.abs(g) < CHANGE && ws.length >= 3) stall.push(x.name);
+      else if (g >= CHANGE) growth.push({ name: x.name, g });
+    }
+  }
+  growth.sort((a, b) => b.g - a.g);
+  // A form answer stays short: the most recurring first, the rest counted.
+  const top = (xs, n, sep = "; ") => {
+    const items = xs.slice().sort((a, b) => (b.n ?? 0) - (a.n ?? 0)).map((x) => x.text ?? x);
+    return items.slice(0, n).join(sep) + (items.length > n ? `${sep}e altri ${items.length - n}` : "");
+  };
+  /** A heading that says what the numbers are, then one exercise per line. */
+  const lines = (title, xs, n) => `${title}\n${top(xs, n, "\n").split("\n").map((l) => `- ${l.replace(/^e altri (\d+)$/, "e altri $1 esercizi")}`).join("\n")}`;
+  const progress = [
+    failed.length && lines("Progressioni fallite (ripetizioni fatte su minimo previsto, serie peggiore della settimana):", failed, 5),
+    regress.length && lines("Regressi (massimale stimato rispetto alla settimana prima):", regress, 5),
+    stall.length && `In stallo (massimale stimato fermo dalla prima all'ultima settimana): ${top(stall, 6, ", ").replace(/, e altri (\d+)$/, " e altri $1")}.`,
+    margin.length && lines("Con margine:", margin, 5),
+    growth.length && `Più veloci (massimale stimato dalla prima all'ultima settimana): ${growth.slice(0, 3).map((x) => `${x.name} ${signedPct(x.g)}`).join(", ")}.`,
+  ].filter(Boolean).join("\n\n") || "Niente da segnalare: progressioni rispettate.";
+
+  // Muscles: feedback by district, tiring ones (Pesante, Recupero breve, Tecnica calata) and ones to push (Leggero).
+  const tired = {}, push = {};
+  for (const x of work) {
+    const dist = DISTRICT_NAMES[exerciseOf(d, x.exerciseId)?.district] || "Altro";
+    for (const [, wk] of x.weeks) for (const k of wk.feedback) {
+      if (k === "light") push[dist] = (push[dist] || 0) + 1;
+      else if (k !== "pain") ((tired[dist] ??= {})[k] = (tired[dist][k] || 0) + 1);
+    }
+  }
+  const total = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+  const tiredText = Object.entries(tired).sort((a, b) => total(b[1]) - total(a[1]))
+    .map(([dist, ks]) => `${dist} (${FEEDBACK.filter((f) => ks[f.k]).map((f) => `${ks[f.k]} ${f.label}`).join(", ")})`);
+  const pushText = Object.entries(push).sort((a, b) => b[1] - a[1]).map(([dist, n]) => `${dist} (${n} Leggero)`);
+  const muscles = [tiredText.length && `Più affaticati: ${tiredText.join(", ")}.`, pushText.length && `Da spingere: ${pushText.join(", ")}.`]
+    .filter(Boolean).join("\n") || "Niente da segnalare.";
+
+  // Joint pain: every "Fastidio" by zone, with exercise and weeks.
+  const zones = new Map();
+  for (const s of sessionsOf(d, c.id)) {
+    for (const slot of c.sheets[s.sheet] || []) {
+      const e = s.entries?.[slot.id];
+      if (!(e?.feedback || []).includes("pain")) continue;
+      const zone = String(e.painWhere || "").trim() || "zona non indicata", key = zone.toLowerCase();
+      const z = zones.get(key) || { zone, ex: new Map() };
+      zones.set(key, z);
+      const name = exName(d, resolveSlot(c, slot, s).exerciseId), ws = z.ex.get(name) || new Set();
+      z.ex.set(name, ws.add(s.week));
+    }
+  }
+  const pain = [...zones.values()].map((z) => `${z.zone.replace(/^./, (ch) => ch.toUpperCase())}: ${[...z.ex].map(([n, ws]) => `${n} (${weeksText([...ws].sort((a, b) => a - b))})`).join(", ")}.`)
+    .join("\n") || "Nessun dolore articolare.";
+
+  // Workouts: done against planned (only the weeks so far), and how long they lasted.
+  const lastWeek = today > cycleEnd(c) ? Math.min(weekForDate(c, cycleEnd(c)), c.weeks) : weekForDate(c, today);
+  const per = sheetLetters(c).length, done = sessionsOf(d, c.id).filter(sessionHasWork);
+  const short = [];
+  for (let w = 1; w <= lastWeek; w++) { const n = done.filter((s) => s.week === w).length; if (n < per) short.push(`sett. ${w}: ${n}/${per}`); }
+  // One average length per sheet (A, B, C, D), sheets with no timed session left out.
+  const avgs = sheetLetters(c).map((l) => {
+    const mins = done.filter((s) => s.sheet === l).map(minutes).filter((m) => m > 0);
+    return mins.length ? `Scheda ${l} ${durationText(Math.round(mins.reduce((a, b) => a + b, 0) / mins.length))}` : "";
+  }).filter(Boolean);
+  const sessionsText = [
+    `${done.length} allenamenti su ${per * lastWeek} previsti${short.length ? ` (${short.join(", ")})` : ", nessuno saltato"}.`,
+    avgs.length ? `Durata media: ${avgs.join(", ")}.` : "",
+  ].filter(Boolean).join(" ");
+
+  // Last week of the program?
+  const range = fmtRange(c.startDate, cycleEnd(c));
+  const where = today > cycleEnd(c) ? `Ciclo ${c.number} concluso (${range}, ${lastWeek} settimane).`
+    : `${lastWeek === c.weeks ? "Sì" : "No"}, settimana ${lastWeek} di ${c.weeks} del ciclo ${c.number} (${range}).`;
+
+  return [
+    { q: "Progressioni fallite, regressi, esercizi con margine", a: progress },
+    { q: "Muscoli affaticati o da spingere", a: muscles },
+    { q: "Dolori articolari", a: pain },
+    { q: "Numero e durata degli allenamenti", a: sessionsText },
+    { q: "Sei all'ultima settimana di programmazione?", a: where },
+  ];
+}
+
 /* ---------- Chart ranges ---------- */
 /**
  * What a chart shows at once: one calendar week, month, quarter or year, or the whole history.

@@ -390,6 +390,13 @@ textarea { resize: vertical; }
 .banner.danger .btn { background: #fff; color: var(--danger); }
 .nowrap { white-space: nowrap; flex: none; }
 .cycle-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+/* Check-in: the coach's questions with answers to copy; the answer keeps its line breaks and can be selected. */
+.ci-head { align-items: flex-start; gap: 10px; }
+.ci-head .hint { margin: 0; flex: 1; }
+.ci-head select { width: auto; flex: none; }
+.ci { border-top: 1px solid var(--line); padding-top: 12px; }
+.ci h3 { font-size: 14px; margin: 0; flex: 1; }
+.ci-a { white-space: pre-line; margin: 6px 0 0; color: var(--fg); font-size: 14px; line-height: 1.45; -webkit-user-select: text; user-select: text; }
 .log-export .row { gap: 8px; }
 .log-export select { flex: 1; min-width: 0; }
 .up-next { font-size: 14px; margin: 0; }

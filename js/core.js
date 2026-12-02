@@ -5,7 +5,7 @@ import * as gh from "./github.js";
 import * as L from "./logic.js";
 import * as pdf from "./pdf.js";
 
-export const APP_VERSION = "2.8.1";
+export const APP_VERSION = "2.9.0";
 export const TAGLINE = "every set, on record.";
 export const $ = (s, root = document) => root.querySelector(s);
 export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -20,7 +20,7 @@ export const ui = {
   sheet: null, // sheet shown in Scheda and Logbook
   week: null, // week shown in Scheda › Programma
   progTab: "program",
-  rep: { off: new Set() }, // report: cycles switched off
+  rep: { off: new Set(), checkin: null }, // report: cycles switched off; cycle of the check-in (null: the current one)
   mTab: "weight", // measures sub-tab: weight | circ
   circMeasure: "waist",
   measureActive: "neck",

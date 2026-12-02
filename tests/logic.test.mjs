@@ -201,3 +201,48 @@ test("cycleComplete: every sheet of the last week done", () => {
   assert.equal(L.cycleComplete({ sessions: [s("A", 1), s("B", 1), s("A", 2)] }, cycle), false);
   assert.equal(L.cycleComplete({ sessions: [s("A", 1), s("B", 1), s("A", 2), s("B", 2)] }, cycle), true);
 });
+
+test("cycleCheckin: short answers to the coach's end-of-cycle questions", () => {
+  const ex = (id, name, district) => ({ id, name, district });
+  const exercises = [ex("panca", "Panca", "P"), ex("row", "Row", "D"), ex("alzate", "Alzate", "S"), ex("squat", "Squat", "Q")];
+  const slot = (id, exerciseId, reps) => ({ id, exerciseId, blocks: [{ sets: [3, 3, 3, 3], reps: [reps, reps, reps, reps] }] });
+  const cycle = { id: "c2", number: 2, startDate: "2026-11-16", weeks: 4,
+    sheets: { A: [slot("A1", "panca", "6"), slot("A2", "row", "10-12")], B: [slot("B1", "alzate", "12"), slot("B2", "squat", "8")] } };
+  const set = (reps, load) => ({ reps, load, done: true });
+  const s3 = (reps, load) => [set(reps, load), set(reps, load), set(reps, load)];
+  let n = 0;
+  const sess = (sheet, week, entries) => ({ id: `s${n++}`, cycleId: "c2", sheet, week, date: `2026-11-${16 + (week - 1) * 7 + (sheet === "A" ? 0 : 2)}`, createdAt: "", finishedAt: "x", entries });
+  const sessions = [
+    // Panca: up every week, then one set short in week 3. Row: steady, Leggero in week 2.
+    sess("A", 1, { A1: { sets: s3(6, 60) }, A2: { sets: s3(10, 50) } }),
+    sess("A", 2, { A1: { sets: s3(6, 65) }, A2: { sets: s3(10, 50), feedback: ["light"] } }),
+    sess("A", 3, { A1: { sets: [set(6, 70), set(6, 70), set(4, 70)], feedback: ["heavy", "pain"], painWhere: "spalla dx" }, A2: { sets: s3(10, 50) } }),
+    // Alzate: down in week 2 (regress), with Recupero breve. Squat: reps over target.
+    sess("B", 1, { B1: { sets: s3(12, 10) }, B2: { sets: s3(8, 80) } }),
+    sess("B", 2, { B1: { sets: s3(12, 8), feedback: ["shortRest", "pain"], painWhere: "Spalla dx" }, B2: { sets: s3(10, 80) } }),
+  ];
+  const d = { exercises, cycles: [cycle], sessions };
+  const a = L.cycleCheckin(d, cycle, { minutes: (s) => [60, 70, 80, 50, 75][+s.id.slice(1)], today: "2026-12-02" }).map((x) => x.a);
+  assert.equal(a[0], [
+    "Progressioni fallite (ripetizioni fatte su minimo previsto, serie peggiore della settimana):",
+    "- Panca: 4 su 6 in sett. 3",
+    "",
+    "Regressi (massimale stimato rispetto alla settimana prima):",
+    "- Alzate: −20% in sett. 2",
+    "",
+    "In stallo (massimale stimato fermo dalla prima all'ultima settimana): Row.",
+    "",
+    "Con margine:",
+    "- Row: Leggero in sett. 2",
+    "- Squat: sopra il massimo previsto in sett. 2",
+    "",
+    "Più veloci (massimale stimato dalla prima all'ultima settimana): Panca +17%, Squat +5%.",
+  ].join("\n"));
+  assert.equal(a[1], "Più affaticati: Petto (1 Pesante), Spalle (1 Recupero breve).\nDa spingere: Dorsali (1 Leggero).");
+  assert.equal(a[2], "Spalla dx: Alzate (sett. 2), Panca (sett. 3).");
+  assert.equal(a[3], "5 allenamenti su 6 previsti (sett. 3: 1/2). Durata media: Scheda A 1 h 10 min, Scheda B 1 h 03 min.");
+  assert.equal(a[4], "No, settimana 3 di 4 del ciclo 2 (16 nov – 13 dic 2026).");
+  const empty = L.cycleCheckin({ exercises, cycles: [cycle], sessions: [] }, cycle, { today: "2026-12-20" }).map((x) => x.a);
+  assert.deepEqual(empty, ["Niente da segnalare: progressioni rispettate.", "Niente da segnalare.", "Nessun dolore articolare.",
+    "0 allenamenti su 8 previsti (sett. 1: 0/2, sett. 2: 0/2, sett. 3: 0/2, sett. 4: 0/2).", "Ciclo 2 concluso (16 nov – 13 dic 2026, 4 settimane)."]);
+});
