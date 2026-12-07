@@ -45,7 +45,7 @@ Il token può leggere e scrivere solo quel repository. Resta salvato solo sul te
 
 1. Apri l'indirizzo dell'app in **Safari**.
 2. Tocca **Condividi → Aggiungi alla schermata Home**.
-3. Apri Harden dalla Home → **Collega GitHub** e inserisci utente, repository (`harden-data`), branch (`main`), file (`harden-data.json`), token, scadenza del token e nome del dispositivo.
+3. Apri Harden dalla Home → **Collega GitHub** e inserisci utente, repository (`harden-data`), branch (`main`), file (`harden-data.json`), token e scadenza del token.
 4. Tocca **Salva e prova la connessione**: se il file esiste, l'app scarica i dati.
 
 ## Sincronizzazione
@@ -59,7 +59,7 @@ Il token può leggere e scrivere solo quel repository. Resta salvato solo sul te
   - quando la riapri.
 
   Se sei offline resta in coda.
-- Ogni sincronizzazione è un commit in formato Conventional Commits, per esempio `feat: log session A week 2 (2026-10-26)`, con `Device: …` nel corpo del commit. Se non è cambiato niente, il commit non viene fatto.
+- Ogni sincronizzazione è un commit in formato Conventional Commits, per esempio `feat: log session A week 2 (2026-10-26)`. Se non è cambiato niente, il commit non viene fatto.
 - Se modifichi da due dispositivi, le modifiche vengono unite elemento per elemento: vince la versione più recente. Le eliminazioni sono segnate, non cancellate, così si possono annullare e unire.
 - In alto compare un'etichetta solo quando serve: da sincronizzare, offline, errore, GitHub non collegato.
 

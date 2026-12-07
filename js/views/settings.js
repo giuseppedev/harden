@@ -49,8 +49,7 @@ function ghForm(cfg) {
       <label class="label" for="ghBranch">Branch<input id="ghBranch" type="text" autocapitalize="none" value="${esc(cfg.branch || "main")}"></label>
       <label class="label" for="ghPath">File<input id="ghPath" type="text" autocapitalize="none" value="${esc(cfg.path || "harden-data.json")}"></label>
       <label class="label full" for="ghToken">Token (fine-grained, solo questo repository)<input id="ghToken" type="password" autocomplete="off" value="${esc(gh.getToken())}" placeholder="github_pat_…"></label>
-      <label class="label" for="ghExpiry">Scadenza token<input id="ghExpiry" type="date" value="${esc(cfg.expiry || "")}"></label>
-      <label class="label" for="ghDevice">Nome dispositivo<input id="ghDevice" type="text" value="${esc(cfg.device || "")}" placeholder="es. iPhone"></label>
+      <label class="label full" for="ghExpiry">Scadenza token<input id="ghExpiry" type="date" value="${esc(cfg.expiry || "")}"></label>
     </div>
     <button class="btn" data-act="gh-save">Salva e prova la connessione</button>`;
 }
@@ -109,7 +108,7 @@ Object.assign(actions, {
   "gh-save": async () => {
     const prevCfg = gh.getConfig(), prevToken = gh.getToken();
     const revert = () => { gh.setConfig(prevCfg); gh.setToken(prevToken); renderHeader(); };
-    gh.setConfig({ owner: $("#ghOwner").value.trim(), repo: $("#ghRepo").value.trim(), branch: $("#ghBranch").value.trim() || "main", path: $("#ghPath").value.trim() || "harden-data.json", expiry: $("#ghExpiry").value, device: $("#ghDevice").value.trim() });
+    gh.setConfig({ owner: $("#ghOwner").value.trim(), repo: $("#ghRepo").value.trim(), branch: $("#ghBranch").value.trim() || "main", path: $("#ghPath").value.trim() || "harden-data.json", expiry: $("#ghExpiry").value });
     gh.setToken($("#ghToken").value.trim());
     if (!gh.isConfigured()) { toast("Compila utente, repository e token"); renderHeader(); return; }
     try {
