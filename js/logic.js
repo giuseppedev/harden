@@ -411,7 +411,7 @@ const signedPct = (x) => `${x >= 0 ? "+" : "−"}${Math.abs(Math.round(x * 100))
 const weeksText = (ws) => `sett. ${ws.length < 2 ? ws.join("") : `${ws.slice(0, -1).join(", ")} e ${ws[ws.length - 1]}`}`;
 /** "55 min", "1 h 05 min". */
 const durationText = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`);
-/** A set as "10,5 kg × 12", or "12 rip" with no load. */
+/** A set as "10,5 kg × 12", or "12 rip" with no load (load 0). */
 const spoken = (st) => (st.load ? `${fmtNum(st.load)} kg × ${st.reps}` : `${st.reps} rip`);
 /** Lower and upper reps of a target like "6" or "10-12"; null for "max" or text. */
 function repRange(reps) {
@@ -419,7 +419,7 @@ function repRange(reps) {
   return m && { min: +m[1], max: +(m[2] || m[1]) };
 }
 
-/** Per exercise and week: best estimated max and the set that gave it, variant, reps under target, reps over target, feedback. */
+/** Per exercise and week: best estimated max, most reps at each load, variant, reps under target, reps over target, feedback. */
 function cycleWork(d, c) {
   const byEx = new Map();
   for (const s of sessionsOf(d, c.id)) {
@@ -429,15 +429,18 @@ function cycleWork(d, c) {
       const r = resolveSlot(c, slot, s), w = s.week, targets = targetsFor(r.blocks, w);
       const ex = byEx.get(r.exerciseId) || { exerciseId: r.exerciseId, weeks: new Map() };
       byEx.set(r.exerciseId, ex);
-      const wk = ex.weeks.get(w) || { best: 0, top: null, variant: variantOf(d, e), missed: [], over: true, anyOver: false, feedback: [] };
+      const wk = ex.weeks.get(w) || { best: 0, byLoad: new Map(), variant: variantOf(d, e), missed: [], over: true, anyOver: false, feedback: [] };
       ex.weeks.set(w, wk);
       wk.feedback.push(...(e.feedback || []));
       const idx = [...logbookIdx(r.blocks, w), ...extraIdx(e, r.blocks, w)];
       idx.forEach((i, n) => {
         const st = e.sets?.[i];
         if (!st?.done || !Number.isFinite(st.reps)) return;
-        if (estMax(st) > wk.best) { wk.best = estMax(st); wk.top = st; }
+        wk.best = Math.max(wk.best, estMax(st));
         const range = targets[i] && repRange(targets[i].reps);
+        // Most reps at each load, with the target's top reps: a regress is only fewer reps at the same load.
+        const atLoad = wk.byLoad.get(st.load || 0);
+        if (!atLoad || st.reps > atLoad.reps) wk.byLoad.set(st.load || 0, { load: st.load || 0, reps: st.reps, max: range?.max ?? null });
         if (!range) return;
         // `set` counts work sets only (MAV left out), as the coach's sheet does.
         if (st.reps < range.min) wk.missed.push({ reps: st.reps, min: range.min, set: n + 1, week: w });
@@ -462,11 +465,18 @@ export function cycleCheckin(d, c, { minutes = () => null, today = todayISO() } 
       const worst = missed.flatMap(([, wk]) => wk.missed).reduce((a, b) => (a.reps / a.min <= b.reps / b.min ? a : b));
       failed.push({ n: missed.length, text: `${x.name} (${worst.reps} rip su ${worst.min}, ${worst.set}ª serie, sett. ${worst.week})` });
     }
-    // Regress: the biggest drop from one week to the next, on the same variant, as the best sets of the two weeks.
+    // Regress: fewer reps than the week before at the same load and variant, and under this week's target
+    // (8 reps when the plan drops from 10 to 8 is the plan, not a regress). The biggest drop is shown.
     let drop = null;
     for (let i = 1; i < ws.length; i++) {
-      const [w, wk] = ws[i], [, prev] = ws[i - 1], g = wk.best / prev.best - 1;
-      if (wk.variant === prev.variant && g < -CHANGE && (!drop || g < drop.g)) drop = { g, w, from: prev.top, to: wk.top };
+      const [w, wk] = ws[i], [, prev] = ws[i - 1];
+      if (wk.variant !== prev.variant) continue;
+      for (const [load, now] of wk.byLoad) {
+        const before = prev.byLoad.get(load);
+        if (!before || now.reps >= before.reps || now.max == null || now.reps >= now.max) continue;
+        const g = now.reps / before.reps - 1;
+        if (!drop || g < drop.g) drop = { g, w, from: before, to: now };
+      }
     }
     if (drop) regress.push({ n: -drop.g, text: `${x.name} (sett. ${drop.w}: da ${spoken(drop.from)} a ${spoken(drop.to)})` });
     // Margin: Leggero, or every target set above the rep range.

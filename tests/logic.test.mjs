@@ -204,10 +204,10 @@ test("cycleComplete: every sheet of the last week done", () => {
 
 test("cycleCheckin: short answers to the coach's end-of-cycle questions", () => {
   const ex = (id, name, district) => ({ id, name, district });
-  const exercises = [ex("panca", "Panca", "P"), ex("row", "Row", "D"), ex("alzate", "Alzate", "S"), ex("squat", "Squat", "Q")];
+  const exercises = [ex("panca", "Panca", "P"), ex("row", "Row", "D"), ex("alzate", "Alzate", "S"), ex("squat", "Squat", "Q"), ex("military", "Military", "S")];
   const slot = (id, exerciseId, reps) => ({ id, exerciseId, blocks: [{ sets: [3, 3, 3, 3], reps: [reps, reps, reps, reps] }] });
   const cycle = { id: "c2", number: 2, startDate: "2026-11-16", weeks: 4,
-    sheets: { A: [slot("A1", "panca", "6"), slot("A2", "row", "10-12")], B: [slot("B1", "alzate", "12"), slot("B2", "squat", "8")] } };
+    sheets: { A: [slot("A1", "panca", "6"), slot("A2", "row", "10-12")], B: [slot("B1", "alzate", "12"), slot("B2", "squat", "8"), slot("B3", "military", "10")] } };
   const set = (reps, load) => ({ reps, load, done: true });
   const s3 = (reps, load) => [set(reps, load), set(reps, load), set(reps, load)];
   let n = 0;
@@ -217,15 +217,16 @@ test("cycleCheckin: short answers to the coach's end-of-cycle questions", () => 
     sess("A", 1, { A1: { sets: s3(6, 60) }, A2: { sets: s3(10, 50) } }),
     sess("A", 2, { A1: { sets: s3(6, 65) }, A2: { sets: s3(10, 50), feedback: ["light"] } }),
     sess("A", 3, { A1: { sets: [set(6, 70), set(6, 70), set(4, 70)], feedback: ["heavy", "pain"], painWhere: "spalla dx" }, A2: { sets: s3(10, 50) } }),
-    // Alzate: down in week 2 (regress), with Recupero breve. Squat: reps over target.
-    sess("B", 1, { B1: { sets: s3(12, 10) }, B2: { sets: s3(8, 80) } }),
-    sess("B", 2, { B1: { sets: s3(12, 8), feedback: ["shortRest", "pain"], painWhere: "Spalla dx" }, B2: { sets: s3(10, 80) } }),
+    // Alzate: fewer reps at the same load in week 2 (regress), with Recupero breve. Squat: reps over target.
+    // Military: 46×10 then 44×8 is a lighter load, not a regress.
+    sess("B", 1, { B1: { sets: s3(12, 10) }, B2: { sets: s3(8, 80) }, B3: { sets: s3(10, 46) } }),
+    sess("B", 2, { B1: { sets: s3(10, 10), feedback: ["shortRest", "pain"], painWhere: "Spalla dx" }, B2: { sets: s3(10, 80) }, B3: { sets: s3(8, 44) } }),
   ];
   const d = { exercises, cycles: [cycle], sessions };
   const a = L.cycleCheckin(d, cycle, { minutes: (s) => [60, 70, 80, 50, 75][+s.id.slice(1)], today: "2026-12-02" }).map((x) => x.a);
   assert.equal(a[0], [
-    "- Fallite: Panca (4 rip su 6, 3ª serie, sett. 3).",
-    "- Regressi: Alzate (sett. 2: da 10 kg × 12 a 8 kg × 12).",
+    "- Fallite: Panca (4 rip su 6, 3ª serie, sett. 3); Alzate (10 rip su 12, 1ª serie, sett. 2); Military (8 rip su 10, 1ª serie, sett. 2).",
+    "- Regressi: Alzate (sett. 2: da 10 kg × 12 a 10 kg × 10).",
     "- Stallo (massimale fermo): Row.",
     "- Margine (Leggero o sopra le rip previste): Row, Squat.",
     "- Migliorati (massimale stimato): Panca +17%, Squat +5%.",
