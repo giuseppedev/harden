@@ -224,19 +224,11 @@ test("cycleCheckin: short answers to the coach's end-of-cycle questions", () => 
   const d = { exercises, cycles: [cycle], sessions };
   const a = L.cycleCheckin(d, cycle, { minutes: (s) => [60, 70, 80, 50, 75][+s.id.slice(1)], today: "2026-12-02" }).map((x) => x.a);
   assert.equal(a[0], [
-    "Progressioni fallite (ripetizioni fatte su minimo previsto, serie peggiore della settimana):",
-    "- Panca: 4 su 6 in sett. 3",
-    "",
-    "Regressi (massimale stimato rispetto alla settimana prima):",
-    "- Alzate: −20% in sett. 2",
-    "",
-    "In stallo (massimale stimato fermo dalla prima all'ultima settimana): Row.",
-    "",
-    "Con margine:",
-    "- Row: Leggero in sett. 2",
-    "- Squat: sopra il massimo previsto in sett. 2",
-    "",
-    "Più veloci (massimale stimato dalla prima all'ultima settimana): Panca +17%, Squat +5%.",
+    "- Fallite: Panca (4 rip su 6, 3ª serie, sett. 3).",
+    "- Regressi: Alzate (sett. 2: da 10 kg × 12 a 8 kg × 12).",
+    "- Stallo (massimale fermo): Row.",
+    "- Margine (Leggero o sopra le rip previste): Row, Squat.",
+    "- Migliorati (massimale stimato): Panca +17%, Squat +5%.",
   ].join("\n"));
   assert.equal(a[1], "Più affaticati: Petto (1 Pesante), Spalle (1 Recupero breve).\nDa spingere: Dorsali (1 Leggero).");
   assert.equal(a[2], "Spalla dx: Alzate (sett. 2), Panca (sett. 3).");

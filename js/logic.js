@@ -411,13 +411,15 @@ const signedPct = (x) => `${x >= 0 ? "+" : "−"}${Math.abs(Math.round(x * 100))
 const weeksText = (ws) => `sett. ${ws.length < 2 ? ws.join("") : `${ws.slice(0, -1).join(", ")} e ${ws[ws.length - 1]}`}`;
 /** "55 min", "1 h 05 min". */
 const durationText = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`);
+/** A set as "10,5 kg × 12", or "12 rip" with no load. */
+const spoken = (st) => (st.load ? `${fmtNum(st.load)} kg × ${st.reps}` : `${st.reps} rip`);
 /** Lower and upper reps of a target like "6" or "10-12"; null for "max" or text. */
 function repRange(reps) {
   const m = /^\s*(\d+)\s*(?:-\s*(\d+))?\s*$/.exec(reps || "");
   return m && { min: +m[1], max: +(m[2] || m[1]) };
 }
 
-/** Per exercise and week: best estimated max, variant, reps under target, reps over target, feedback. */
+/** Per exercise and week: best estimated max and the set that gave it, variant, reps under target, reps over target, feedback. */
 function cycleWork(d, c) {
   const byEx = new Map();
   for (const s of sessionsOf(d, c.id)) {
@@ -427,18 +429,20 @@ function cycleWork(d, c) {
       const r = resolveSlot(c, slot, s), w = s.week, targets = targetsFor(r.blocks, w);
       const ex = byEx.get(r.exerciseId) || { exerciseId: r.exerciseId, weeks: new Map() };
       byEx.set(r.exerciseId, ex);
-      const wk = ex.weeks.get(w) || { best: 0, variant: variantOf(d, e), missed: [], over: true, anyOver: false, feedback: [] };
+      const wk = ex.weeks.get(w) || { best: 0, top: null, variant: variantOf(d, e), missed: [], over: true, anyOver: false, feedback: [] };
       ex.weeks.set(w, wk);
       wk.feedback.push(...(e.feedback || []));
-      for (const i of [...logbookIdx(r.blocks, w), ...extraIdx(e, r.blocks, w)]) {
+      const idx = [...logbookIdx(r.blocks, w), ...extraIdx(e, r.blocks, w)];
+      idx.forEach((i, n) => {
         const st = e.sets?.[i];
-        if (!st?.done || !Number.isFinite(st.reps)) continue;
-        wk.best = Math.max(wk.best, estMax(st));
+        if (!st?.done || !Number.isFinite(st.reps)) return;
+        if (estMax(st) > wk.best) { wk.best = estMax(st); wk.top = st; }
         const range = targets[i] && repRange(targets[i].reps);
-        if (!range) continue;
-        if (st.reps < range.min) wk.missed.push({ reps: st.reps, min: range.min });
+        if (!range) return;
+        // `set` counts work sets only (MAV left out), as the coach's sheet does.
+        if (st.reps < range.min) wk.missed.push({ reps: st.reps, min: range.min, set: n + 1, week: w });
         if (st.reps < range.max) wk.over = false; else if (st.reps > range.max) wk.anyOver = true;
-      }
+      });
     }
   }
   return [...byEx.values()].map((x) => ({ ...x, name: exName(d, x.exerciseId), weeks: [...x.weeks].sort((a, b) => a[0] - b[0]).filter(([, wk]) => wk.best || wk.feedback.length) }));
@@ -448,54 +452,48 @@ function cycleWork(d, c) {
 export function cycleCheckin(d, c, { minutes = () => null, today = todayISO() } = {}) {
   const work = cycleWork(d, c);
 
-  // Progressions: failed (reps under the minimum), regress, stall, margin, fastest.
+  // Progressions: failed (reps under the minimum), regress, stall, margin, fastest. One short line each, for a form field.
   const failed = [], regress = [], stall = [], margin = [], growth = [];
   for (const x of work) {
     const ws = x.weeks.filter(([, wk]) => wk.best > 0);
-    // Each week by its worst set; weeks with the same result merged: "8 su 10 in sett. 1, 2 e 3".
-    const byResult = new Map();
-    for (const [w, wk] of x.weeks) if (wk.missed.length) {
-      const worst = wk.missed.reduce((a, b) => (a.reps / a.min <= b.reps / b.min ? a : b));
-      const k = `${worst.reps} su ${worst.min}`;
-      byResult.set(k, [...(byResult.get(k) || []), w]);
+    // Failed: the worst set of the cycle ("Panca (4 rip su 6, 3ª serie, sett. 3)"), ranked by how many weeks fell short.
+    const missed = x.weeks.filter(([, wk]) => wk.missed.length);
+    if (missed.length) {
+      const worst = missed.flatMap(([, wk]) => wk.missed).reduce((a, b) => (a.reps / a.min <= b.reps / b.min ? a : b));
+      failed.push({ n: missed.length, text: `${x.name} (${worst.reps} rip su ${worst.min}, ${worst.set}ª serie, sett. ${worst.week})` });
     }
-    const missWeeks = [...byResult.values()].flat().length;
-    // "in tutte le settimane" when every week done on this exercise fell short the same way.
-    const all = byResult.size === 1 && missWeeks === ws.length && missWeeks > 1;
-    if (missWeeks) failed.push({ n: missWeeks, text: `${x.name}: ${all ? `${[...byResult.keys()][0]} in tutte le settimane` : [...byResult].map(([k, w]) => `${k} in ${weeksText(w)}`).join(", ")}` });
-    const drops = [];
+    // Regress: the biggest drop from one week to the next, on the same variant, as the best sets of the two weeks.
+    let drop = null;
     for (let i = 1; i < ws.length; i++) {
-      const [w, wk] = ws[i], [, prev] = ws[i - 1];
-      if (wk.variant === prev.variant && wk.best < prev.best * (1 - CHANGE)) drops.push({ w, g: wk.best / prev.best - 1 });
+      const [w, wk] = ws[i], [, prev] = ws[i - 1], g = wk.best / prev.best - 1;
+      if (wk.variant === prev.variant && g < -CHANGE && (!drop || g < drop.g)) drop = { g, w, from: prev.top, to: wk.top };
     }
-    if (drops.length) regress.push({ n: -Math.min(...drops.map((y) => y.g)), text: `${x.name}: ${drops.map((y) => `${signedPct(y.g)} in sett. ${y.w}`).join(", ")}` });
-    const light = x.weeks.filter(([, wk]) => wk.feedback.includes("light")).map(([w]) => w);
-    const above = x.weeks.filter(([, wk]) => wk.best && wk.over && wk.anyOver).map(([w]) => w);
-    const why = [light.length && `Leggero in ${weeksText(light)}`, above.length && `sopra il massimo previsto in ${weeksText(above)}`].filter(Boolean);
-    if (why.length) margin.push({ n: new Set([...light, ...above]).size, text: `${x.name}: ${why.join(", ")}` });
+    if (drop) regress.push({ n: -drop.g, text: `${x.name} (sett. ${drop.w}: da ${spoken(drop.from)} a ${spoken(drop.to)})` });
+    // Margin: Leggero, or every target set above the rep range.
+    const easy = x.weeks.filter(([, wk]) => wk.feedback.includes("light") || (wk.best && wk.over && wk.anyOver)).length;
+    if (easy) margin.push({ n: easy, text: x.name });
     // First and last week compared only on the same variant (a harder variant is not a regress).
     const [first, last] = [ws[0]?.[1], ws[ws.length - 1]?.[1]];
     if (ws.length >= 2 && first.variant === last.variant) {
       const g = last.best / first.best - 1;
-      if (Math.abs(g) < CHANGE && ws.length >= 3) stall.push(x.name);
-      else if (g >= CHANGE) growth.push({ name: x.name, g });
+      if (Math.abs(g) < CHANGE && ws.length >= 3) stall.push({ n: 0, text: x.name });
+      else if (g >= CHANGE) growth.push({ n: g, text: `${x.name} ${signedPct(g)}` });
     }
   }
-  growth.sort((a, b) => b.g - a.g);
-  // A form answer stays short: the most recurring first, the rest counted.
-  const top = (xs, n, sep = "; ") => {
-    const items = xs.slice().sort((a, b) => (b.n ?? 0) - (a.n ?? 0)).map((x) => x.text ?? x);
-    return items.slice(0, n).join(sep) + (items.length > n ? `${sep}e altri ${items.length - n}` : "");
+  /** "- Regressi: Alzate (…); Panca (…); e altri 2.": the most recurring first, at most four exercises. */
+  const line = (label, xs, sep = ", ") => {
+    if (!xs.length) return "";
+    const items = xs.slice().sort((a, b) => b.n - a.n).map((x) => x.text);
+    return `- ${label}: ${items.slice(0, 4).join(sep)}${items.length > 4 ? `${sep}e altri ${items.length - 4}` : ""}.`;
   };
-  /** A heading that says what the numbers are, then one exercise per line. */
-  const lines = (title, xs, n) => `${title}\n${top(xs, n, "\n").split("\n").map((l) => `- ${l.replace(/^e altri (\d+)$/, "e altri $1 esercizi")}`).join("\n")}`;
   const progress = [
-    failed.length && lines("Progressioni fallite (ripetizioni fatte su minimo previsto, serie peggiore della settimana):", failed, 5),
-    regress.length && lines("Regressi (massimale stimato rispetto alla settimana prima):", regress, 5),
-    stall.length && `In stallo (massimale stimato fermo dalla prima all'ultima settimana): ${top(stall, 6, ", ").replace(/, e altri (\d+)$/, " e altri $1")}.`,
-    margin.length && lines("Con margine:", margin, 5),
-    growth.length && `Più veloci (massimale stimato dalla prima all'ultima settimana): ${growth.slice(0, 3).map((x) => `${x.name} ${signedPct(x.g)}`).join(", ")}.`,
-  ].filter(Boolean).join("\n\n") || "Niente da segnalare: progressioni rispettate.";
+    line("Fallite", failed, "; "),
+    line("Regressi", regress, "; "),
+    line("Stallo (massimale fermo)", stall),
+    line("Margine (Leggero o sopra le rip previste)", margin),
+    line("Migliorati (massimale stimato)", growth.slice(0, 3)),
+  ]
+    .filter(Boolean).join("\n") || "Niente da segnalare: progressioni rispettate.";
 
   // Muscles: feedback by district, tiring ones (Pesante, Recupero breve, Tecnica calata) and ones to push (Leggero).
   const tired = {}, push = {};
