@@ -239,3 +239,12 @@ test("cycleCheckin: short answers to the coach's end-of-cycle questions", () => 
   assert.deepEqual(empty, ["Niente da segnalare: progressioni rispettate.", "Niente da segnalare.", "Nessun dolore articolare.",
     "0 allenamenti su 8 previsti (sett. 1: 0/2, sett. 2: 0/2, sett. 3: 0/2, sett. 4: 0/2).", "Ciclo 2 concluso (16 nov – 13 dic 2026, 4 settimane)."]);
 });
+
+test("weightWindow starts the day after the previous check, else the last 7 days", () => {
+  const m = (date) => ({ id: date, date, values: {} });
+  const d = { measurements: [m("2026-11-20"), m("2026-12-01"), m("2026-12-12"), { ...m("2026-12-05"), deleted: true }] };
+  assert.deepEqual(L.weightWindow(d, "2026-12-12"), { from: "2026-12-02", since: "2026-12-01" }); // check taken on the export day
+  assert.deepEqual(L.weightWindow(d, "2026-12-10"), { from: "2026-12-02", since: "2026-12-01" }); // exported before the new check
+  assert.deepEqual(L.weightWindow(d, "2026-11-20"), { from: "2026-11-14", since: null });
+  assert.deepEqual(L.weightWindow({ measurements: [] }, "2026-12-12"), { from: "2026-12-06", since: null });
+});

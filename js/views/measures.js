@@ -23,7 +23,7 @@ export function viewMeasures(d) {
     <button role="tab" data-act="mtab" data-tab="weight" aria-selected="${ui.mTab === "weight"}">Peso</button>
     <button role="tab" data-act="mtab" data-tab="circ" aria-selected="${ui.mTab === "circ"}">Circonferenze</button></div>`;
   const rem = remindersFor(d, "measures").find((r) => r.key === ui.mTab);
-  return exportCard("Misure e peso", "Circonferenze e peso dei 7 giorni, al giorno che scegli", "export-measures") + tabs + (ui.mTab === "weight" ? weightTab(ws, rem) : circTab(ms, rem));
+  return exportCard("Misure e peso", "Circonferenze e pesate dalla misurazione precedente", "export-measures") + tabs + (ui.mTab === "weight" ? weightTab(ws, rem) : circTab(ms, rem));
 }
 
 function weightTab(ws, rem) {
@@ -170,7 +170,7 @@ Object.assign(actions, {
     const today = L.todayISO();
     openModal(`<h2>Esporta misure e peso</h2>
       <label class="label" for="xDate">Giorno<input id="xDate" type="date" value="${today}" max="${today}"></label>
-      <p class="hint">Nel PDF: le circonferenze più recenti fino a quel giorno e le pesate dei 7 giorni che finiscono lì.</p>
+      <p class="hint">Nel PDF: le circonferenze più recenti e le pesate dal giorno dopo la misurazione precedente.</p>
       <button class="btn" data-act="export-measures-go">Esporta PDF</button>
       <button class="btn ghost" data-act="close">Annulla</button>`);
   },

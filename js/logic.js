@@ -69,6 +69,15 @@ export const barOf = (d, id) => d.bars.find((b) => b.id === id);
 
 /* ---------- Cycles ---------- */
 export const cyclesSorted = (d) => live(d.cycles).sort((a, b) => a.number - b.number);
+/**
+ * Weigh-ins for the measures sheet as of `date`: from the day after the previous circumference check
+ * (the last one before `date`) so none is left out between two checks; the last 7 days when there is none.
+ */
+export function weightWindow(d, date) {
+  const prev = live(d.measurements).filter((m) => m.date < date).sort((a, b) => (a.date > b.date ? 1 : -1)).pop();
+  return { from: prev ? addDays(prev.date, 1) : addDays(date, -6), since: prev?.date || null };
+}
+
 /** The cycle in progress: the newest one already started and not closed (a program imported ahead of its start waits). */
 export function currentCycle(d) {
   const cs = cyclesSorted(d), today = todayISO();

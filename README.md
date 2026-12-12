@@ -102,7 +102,7 @@ Dove compare:
 | Misure e peso | Misure → Esporta PDF → scegli il giorno | `Misure e peso - 2026-10-25.pdf` (data del giorno scelto) |
 | Backup completo | Impostazioni → Backup → Esporta dati | `harden-data-2026-10-25.json` |
 
-Entrambi i PDF riportano la data in cui sono stati generati. Il PDF delle misure si riferisce al giorno scelto (di default oggi): le circonferenze più recenti fino a quel giorno, con la loro data, e il peso dei 7 giorni che finiscono lì. Le pesate fatte su un'altra bilancia sono segnate con l'asterisco.
+Entrambi i PDF riportano la data in cui sono stati generati. Il PDF delle misure si riferisce al giorno scelto (di default oggi): le circonferenze più recenti fino a quel giorno, con la loro data, e le pesate dal giorno dopo la misurazione delle circonferenze precedente, così tra un check e l'altro non ne manca nessuna (se non ci sono misurazioni precedenti, gli ultimi 7 giorni). Le pesate fatte su un'altra bilancia sono segnate con l'asterisco.
 L'import di un backup unisce il file ai dati del telefono.
 
 ## Nuova scheda

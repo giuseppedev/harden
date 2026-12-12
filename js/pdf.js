@@ -1,5 +1,5 @@
 // PDF export built on pdf-lib (vendored, works offline): the coach logbook and the measures sheet.
-import { logbookRows, variantSummary, exName, sheetLetters, cycleEnd, fmtRange, fmtDate, fmtNum, todayISO, addDays, MEASURES } from "./logic.js";
+import { logbookRows, variantSummary, exName, sheetLetters, cycleEnd, fmtRange, fmtDate, fmtNum, todayISO, MEASURES, weightWindow } from "./logic.js";
 import { live } from "./data.js";
 
 async function lib() {
@@ -152,8 +152,7 @@ function stampFooter(doc, font) {
 }
 
 /* ---------- Report ---------- */
-/** Measures sheet for the coach: the latest circumferences with their date and the weights of the last 7 days. */
-/** Measures sheet as of `date`: the latest circumferences up to that day and the weights of the 7 days ending there. */
+/** Measures sheet as of `date`: the latest circumferences up to that day and the weigh-ins since the previous check. */
 export async function measuresPdf(d, date = todayISO()) {
   const { PDFDocument, StandardFonts, rgb } = await lib();
   const doc = await PDFDocument.create();
@@ -161,16 +160,17 @@ export async function measuresPdf(d, date = todayISO()) {
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const black = rgb(0.08, 0.08, 0.1), mid = rgb(0.4, 0.42, 0.46), line = rgb(0.82, 0.84, 0.87), accent = rgb(0.12, 0.31, 0.82);
   const ms = live(d.measurements).filter((m) => m.date <= date).sort((a, b) => (a.date > b.date ? 1 : -1));
-  const from = addDays(date, -6);
+  const { from, since } = weightWindow(d, date);
   const ws = live(d.weights).filter((w) => w.date >= from && w.date <= date).sort((a, b) => (a.date > b.date ? 1 : -1));
   const W = 300; // narrow table, left aligned
-  const page = doc.addPage(A4);
+  let page = doc.addPage(A4);
   let y = A4[1] - M;
   const text = (t, x, size = 9, f = font, color = black) => page.drawText(safe(t), { x, y, size, font: f, color });
   const heading = (t) => { y -= 30; text(t, M, 14, bold, accent); y -= 6; };
   const note = (t) => { y -= 14; text(t, M, 9, font, mid); };
   const table = (head, rows) => {
     const row = (cells, f, size, color) => {
+      if (y < M + 40) { page = doc.addPage(A4); y = A4[1] - M; } // long gaps between checks: continue on a new page
       y -= 16;
       page.drawText(safe(cells[0]), { x: M + 4, y, size, font: f, color });
       const s = safe(cells[1]), tw = f.widthOfTextAtSize(s, size);
@@ -195,8 +195,8 @@ export async function measuresPdf(d, date = todayISO()) {
     table(["Misura", "cm"], MEASURES.map((m) => [m.name, fmtNum(cur.values[m.k]) || "-"]));
   }
 
-  heading("Peso · 7 giorni");
-  note(`${fmtDate(from, { weekday: false })} – ${fmtDate(date, { weekday: false, year: true })}`);
+  heading("Peso");
+  note(`${fmtDate(from, { weekday: false })} – ${fmtDate(date, { weekday: false, year: true })} · ${since ? `dopo la misurazione del ${fmtDate(since, { weekday: false })}` : "ultimi 7 giorni"}`);
   if (!ws.length) note("Nessuna pesata in questi giorni.");
   else {
     table(["Data", "kg"], ws.map((w) => [fmtDate(w.date, { year: true }), w.kg.toFixed(2).replace(".", ",") + (w.scale === "other" ? " *" : "")]));
